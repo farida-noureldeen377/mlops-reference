@@ -1,0 +1,48 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+jobs:
+  ci:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install
+        run: pip install -e ".[dev]"
+      - name: Lint
+        run: |
+          ruff check src tests
+          ruff format --check src tests
+      - name: Typecheck
+        run: mypy src
+      - name: Unit tests
+        run: pytest -v
+      - name: Build Docker image
+        run: docker build -f docker/Dockerfile -t mlops-reference:ci .
+      - name: Train artifact for integration test
+        run: |
+          pip install -e ".[dev]"  # ensure local module importable
+          python -m src.training.train --config configs/train.yaml
+      - name: Integration test
+        run: |
+          docker run -d --name api -p 8000:8000 -v "$PWD/models:/app/models:ro" mlops-reference:ci
+          # Wait for /health
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            sleep 2
+            if curl -sf http://localhost:8000/health; then break; fi
+            if [ "$i" -eq 10 ]; then echo "API never healthy"; docker logs api; exit 1; fi
+          done
+          # Valid prediction -> 200
+          code=$(curl -s -o /tmp/resp.json -w "%{http_code}" -X POST http://localhost:8000/predict -H "Content-Type: application/json" -d '{"f0":0.1,"f1":-0.2,"f2":0.3,"f3":0.0,"f4":-0.5}')
+          test "$code" = "200" || { cat /tmp/resp.json; exit 1; }
+          # Invalid (missing field) -> 422 NOT 500
+          code=$(curl -s -o /tmp/resp.json -w "%{http_code}" -X POST http://localhost:8000/predict -H "Content-Type: application/json" -d '{"f0":0.1,"f1":-0.2}')
+          test "$code" = "422" || { echo "expected 422, got $code"; cat /tmp/resp.json; exit 1; }
+          docker stop api

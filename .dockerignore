@@ -1,0 +1,14 @@
+.git
+.github
+tests
+models
+__pycache__
+*.pyc
+.venv
+.mypy_cache
+.ruff_cache
+.pytest_cache
+docker
+*.egg-info
+.DS_Store
+!README.md

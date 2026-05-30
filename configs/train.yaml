@@ -1,0 +1,7 @@
+seed: 42
+n_rows: 1000
+test_size: 0.2
+output_dir: models
+model:
+  C: 1.0
+  max_iter: 1000
